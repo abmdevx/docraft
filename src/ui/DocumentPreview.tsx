@@ -1,6 +1,5 @@
-
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -24,6 +23,29 @@ const FONT_STACKS: Record<string, string> = {
   Georgia: "Georgia, 'DejaVu Serif', serif",
   Cambria: "Cambria, Caladea, Georgia, serif",
 };
+
+// The paginated preview renders each page from the same content, so cache KaTeX output.
+const mathCache = new Map<string, string>();
+
+function renderMath(text: string, display: boolean): string {
+  const key = `${display ? 'd' : 'i'}:${text}`;
+  const cached = mathCache.get(key);
+
+  if (cached !== undefined) return cached;
+
+  const html: string = katex.renderToString(text, {
+    displayMode: display,
+    throwOnError: false,
+    strict: 'ignore',
+    output: 'htmlAndMathml',
+    trust: false,
+  });
+
+  if (mathCache.size > 500) mathCache.clear();
+  mathCache.set(key, html);
+
+  return html;
+}
 
 /**
  * Renders inline runs.
@@ -49,13 +71,7 @@ function Runs({
 
         // Render LaTeX math separately from ordinary text.
         if (r.math) {
-          const mathHtml = katex.renderToString(r.text, {
-            displayMode: Boolean(r.displayMath),
-            throwOnError: false,
-            strict: 'ignore',
-            output: 'htmlAndMathml',
-            trust: false,
-          });
+          const mathHtml = renderMath(r.text, Boolean(r.displayMath));
 
           return (
             <span
@@ -71,6 +87,7 @@ function Runs({
                 margin: r.displayMath ? '0.65em 0' : undefined,
                 fontWeight: 'normal',
                 fontStyle: 'normal',
+                breakInside: 'avoid',
               }}
               dangerouslySetInnerHTML={{ __html: mathHtml }}
             />
@@ -121,6 +138,20 @@ function Runs({
   );
 }
 
+/** Horizontal gap between CSS columns. Each column is one printed page. */
+const COL_GAP = 48;
+
+/**
+ * Paginated preview.
+ *
+ * The document is laid out once in a hidden box that is exactly one page's
+ * content area (page size minus margins) tall, using CSS multi-column layout
+ * with `column-fill: auto`. The browser fragments text across columns the way a
+ * printer paginates it (lines never straddle a page edge, headings stay with the
+ * text after them, table rows are not split). The number of columns is the page
+ * count. Each visible page then shows one column through a clipping window, so
+ * the margins and page breaks match the exports.
+ */
 export function DocumentPreview({
   doc,
   settings,
@@ -133,16 +164,18 @@ export function DocumentPreview({
   const pageW = geo.widthPt * PX;
   const pageH = geo.heightPt * PX;
   const margin = geo.marginPt * PX;
+  const cw = geo.contentWidthPt * PX;
+  const ch = geo.contentHeightPt * PX;
   const fs = settings.fontSize * PX;
 
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const pageRef = useRef<HTMLDivElement>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
 
   const [scale, setScale] = useState(1);
   const [pages, setPages] = useState(1);
 
   useLayoutEffect(() => {
-    const el = wrapRef.current;
+    const el = wrapEl;
 
     if (!el) return;
 
@@ -161,26 +194,39 @@ export function DocumentPreview({
     updateScale();
 
     return () => ro.disconnect();
-  }, [pageW]);
+  }, [wrapEl, pageW]);
 
-  useEffect(() => {
-    const el = pageRef.current;
+  // Count pages = number of columns the hidden layout overflowed into.
+  // The box has a fixed size, so a ResizeObserver would never fire; re-measure
+  // whenever the document or settings change, and again once fonts have loaded.
+  useLayoutEffect(() => {
+    const el = measureRef.current;
 
     if (!el) return;
 
+    let cancelled = false;
+
     const measure = () => {
+      if (cancelled) return;
+
       setPages(
-        Math.max(1, Math.ceil(el.scrollHeight / pageH - 0.02)),
+        Math.max(
+          1,
+          Math.round((el.scrollWidth + COL_GAP) / (cw + COL_GAP)),
+        ),
       );
     };
 
     measure();
 
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(measure);
+    }
 
-    return () => ro.disconnect();
-  }, [pageH, doc, settings]);
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, settings, cw, ch]);
 
   const rc = {
     linkColor: theme.linkColor,
@@ -231,6 +277,9 @@ export function DocumentPreview({
                   : undefined,
               paddingBottom:
                 i === 0 && theme.h1Rule ? 4 : 0,
+              // Never leave a heading stranded at the bottom of a page.
+              breakAfter: 'avoid',
+              breakInside: 'avoid',
             }}
           >
             <Runs runs={b.runs} {...rc} />
@@ -245,6 +294,8 @@ export function DocumentPreview({
             style={{
               ...para,
               marginTop: b.qa === 'question' ? 6 * PX : 0,
+              orphans: 2,
+              widows: 2,
             }}
           >
             <Runs runs={b.runs} {...rc} />
@@ -324,9 +375,26 @@ export function DocumentPreview({
     }
   };
 
+  // One element tree, reused by the hidden measurer and every visible page.
+  const content = doc.blocks.map((b, i) => render(b, i));
+
+  // The page's content area as a multi-column box: one column per page.
+  const flow: CSSProperties = {
+    width: cw,
+    height: ch,
+    boxSizing: 'border-box',
+    columnWidth: cw,
+    columnGap: COL_GAP,
+    columnFill: 'auto',
+    fontFamily: FONT_STACKS[settings.fontFamily],
+    fontSize: fs,
+    ...textStyle,
+    overflowWrap: 'anywhere',
+  };
+
   return (
     <div
-      ref={wrapRef}
+      ref={setWrapEl}
       className="h-full overflow-auto bg-ink-100 p-4"
       aria-label="Document preview"
     >
@@ -339,80 +407,188 @@ export function DocumentPreview({
           </p>
         </div>
       ) : (
-        <div
-          style={{
-            zoom: scale,
-            width: pageW,
-            margin: '0 auto',
-          }}
-        >
+        <>
+          {/* Hidden layout used only to count pages. Fixed + off-screen so it adds no scroll area. */}
           <div
-            ref={pageRef}
+            aria-hidden="true"
             style={{
-              position: 'relative',
-              width: pageW,
-              minHeight: pageH,
-              boxSizing: 'border-box',
-              padding: margin,
-              background: `#${theme.pageFill}`,
-              boxShadow:
-                '0 1px 3px rgba(16,24,40,.18), 0 8px 24px rgba(16,24,40,.08)',
-              fontFamily: FONT_STACKS[settings.fontFamily],
-              fontSize: fs,
-              ...textStyle,
-              overflowWrap: 'anywhere',
-              backgroundImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0) calc(100% - 1px), rgba(100,116,139,.45) calc(100% - 1px))',
-              backgroundSize: `100% ${pageH}px`,
-              backgroundRepeat: 'repeat-y',
+              position: 'fixed',
+              left: -100000,
+              top: 0,
+              visibility: 'hidden',
+              pointerEvents: 'none',
             }}
           >
-            {/*
-              settings.title is the editable output filename.
-              It must not be printed as a document heading.
-            */}
-            {doc.blocks.map((b, i) => render(b, i))}
+            <div ref={measureRef} style={{ ...flow, overflow: 'hidden' }}>
+              {content}
+            </div>
+          </div>
 
-            {Array.from({ length: pages - 1 }, (_, i) => (
-              <div
+          <div
+            style={{
+              zoom: scale,
+              width: pageW,
+              margin: '0 auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}
+          >
+            {Array.from({ length: pages }, (_, i) => (
+              <PreviewPage
                 key={i}
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  top: (i + 1) * pageH,
-                  pointerEvents: 'none',
-                }}
+                index={i}
+                root={wrapEl}
+                width={pageW}
+                height={pageH}
+                margin={margin}
+                contentWidth={cw}
+                contentHeight={ch}
+                fill={`#${theme.pageFill}`}
+                numberText={settings.pageNumbers ? String(i + 1) : null}
+                numberColor={`#${theme.pageText}`}
+                numberFont={FONT_STACKS[settings.fontFamily]}
+                numberSize={Math.min(fs, 11 * PX)}
+                flow={flow}
               >
-                <span
-                  style={{
-                    position: 'absolute',
-                    right: 8,
-                    top: 4,
-                    fontSize: 10,
-                    fontFamily: 'system-ui, sans-serif',
-                    color: '#64748b',
-                    background: 'rgba(255,255,255,.85)',
-                    padding: '0 4px',
-                    borderRadius: 3,
-                  }}
-                >
-                  Page {i + 2}
-                </span>
-              </div>
+                {content}
+              </PreviewPage>
             ))}
           </div>
-        </div>
+        </>
       )}
 
       {doc.blocks.length > 0 && (
         <p className="mx-auto mt-3 max-w-md text-center text-[11.5px] leading-snug text-ink-500">
-          Approximate preview: page breaks are estimates, and Word
-          substitutes fonts if yours isn’t installed. PDF uses embedded
-          Roboto / DejaVu Serif, so its letterforms differ slightly.
-          Download to see the exact result.
+          {pages} {pages === 1 ? 'page' : 'pages'} · Pages break using the
+          real margins and page size, but line wrapping can differ slightly:
+          Word substitutes fonts if yours isn’t installed, and the PDF uses
+          embedded Carlito / Roboto / DejaVu Serif. The table of contents
+          isn’t shown here. Download to see the exact result.
         </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One physical page. Shows column `index` of the paginated layout through a
+ * clipping window that matches the page's margins. Pages far from the viewport
+ * are left empty (same size) until they scroll near, so long documents stay fast.
+ */
+function PreviewPage({
+  index,
+  root,
+  width,
+  height,
+  margin,
+  contentWidth,
+  contentHeight,
+  fill,
+  numberText,
+  numberColor,
+  numberFont,
+  numberSize,
+  flow,
+  children,
+}: {
+  index: number;
+  root: HTMLElement | null;
+  width: number;
+  height: number;
+  margin: number;
+  contentWidth: number;
+  contentHeight: number;
+  fill: string;
+  numberText: string | null;
+  numberColor: string;
+  numberFont: string | undefined;
+  numberSize: number;
+  flow: CSSProperties;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(
+    typeof IntersectionObserver === 'undefined',
+  );
+
+  useEffect(() => {
+    if (seen) return;
+
+    const el = ref.current;
+
+    if (!el) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setSeen(true);
+      },
+      { root, rootMargin: '1500px 0px' },
+    );
+
+    io.observe(el);
+
+    return () => io.disconnect();
+  }, [seen, root]);
+
+  return (
+    <div
+      ref={ref}
+      data-page={index + 1}
+      style={{
+        position: 'relative',
+        flex: 'none',
+        width,
+        height,
+        overflow: 'hidden',
+        boxSizing: 'border-box',
+        background: fill,
+        boxShadow:
+          '0 1px 3px rgba(16,24,40,.18), 0 8px 24px rgba(16,24,40,.08)',
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          left: margin,
+          top: margin,
+          width: contentWidth,
+          height: contentHeight,
+          overflow: 'hidden',
+        }}
+      >
+        {seen && (
+          <div
+            style={{
+              ...flow,
+              position: 'absolute',
+              top: 0,
+              left: -index * (contentWidth + COL_GAP),
+            }}
+          >
+            {children}
+          </div>
+        )}
+      </div>
+
+      {numberText && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: Math.max(4, margin / 2 - numberSize / 2),
+            textAlign: 'center',
+            fontFamily: numberFont,
+            fontSize: numberSize,
+            lineHeight: 1,
+            color: numberColor,
+            opacity: 0.6,
+          }}
+        >
+          {numberText}
+        </div>
       )}
     </div>
   );
@@ -531,11 +707,12 @@ function PreviewTable({
           {t.rows.map((r, ri) => (
             <tr
               key={ri}
-              style={
-                theme.tableZebra && ri % 2 === 1
+              style={{
+                breakInside: 'avoid',
+                ...(theme.tableZebra && ri % 2 === 1
                   ? { background: `#${theme.tableZebra}` }
-                  : undefined
-              }
+                  : {}),
+              }}
             >
               {r.map((c, i) => (
                 <td key={i} style={cellStyle(i, false)}>

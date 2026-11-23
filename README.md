@@ -30,7 +30,7 @@ The popup is optimized for quick workflows: enter an optional document title, pa
 
 ### Full workspace
 
-The workspace provides a larger editor, live document preview, export controls, and document settings including font, page layout, appearance, title, and page numbers.
+The workspace provides a larger editor, a live paginated document preview, export controls, and document settings including font, line and paragraph spacing, page layout, appearance, title, and page numbers.
 
 <div align="center">
   <img src="./public/screenshots/workspace.png" alt="Docraft full workspace with editor, preview, and document settings" width="900" />
@@ -41,6 +41,7 @@ The workspace provides a larger editor, live document preview, export controls, 
 - **Fast compact popup** — paste and export from a small, icon-focused interface.
 - **Popup title field** — set the document title before exporting without opening the workspace.
 - **Full workspace** — edit content, inspect a live preview, and configure document settings.
+- **Paginated preview** — the preview is split into separate pages using the real page size and margins, with a page count and page numbers. Headings are kept with the text that follows them, and table rows and display equations are not split across pages.
 - **Multiple formats** — export to Word, PDF, or HTML.
 - **Optional table of contents** — include a linked contents section in HTML or a formatted contents section in Word and PDF.
 - **Multiple-paste ZIP batches** — add responses one at a time, choose a format for each, and download the batch as a ZIP.
@@ -48,7 +49,8 @@ The workspace provides a larger editor, live document preview, export controls, 
 - **Markdown-aware parsing** — detects headings, paragraphs, lists, tables, code blocks, quotes, links, and inline formatting.
 - **Readable numbered lists** — automatically bolds lead terms such as `1. Project overview: ...`.
 - **Light and dark documents** — choose a white document or a near-black document with white text for Word and PDF output.
-- **Document controls** — configure font, size, page size, orientation, margins, title, and page numbers.
+- **Document controls** — configure font, size, line spacing, paragraph spacing, page size, orientation, margins, title, and page numbers.
+- **Line and paragraph spacing** — choose line spacing (1.0, 1.15, 1.5, or 2.0) and space after paragraphs (0–18 pt), or keep each style's default. Applies to Word, PDF, HTML, and the preview. Choosing a style resets both to that style's defaults.
 - **Font support** — supports Calibri, Arial, Times New Roman, Georgia, and Cambria settings.
 - **Calibri-compatible PDFs** — embeds the open-source Carlito typeface for metrically compatible Calibri-style PDF output.
 - **Privacy by design** — content is processed locally in the browser.
@@ -114,7 +116,8 @@ tests/             Parser, exporter, and UI tests
 - PDF fonts support Latin, Greek, Cyrillic, and many symbols. CJK and complex scripts such as Arabic shaping and Indic scripts may not render fully; Docraft warns after export when characters are unsupported.
 - Word may substitute fonts if the selected font is not installed on the system.
 - Calibri PDF output uses bundled Carlito because Microsoft Calibri cannot be redistributed by the extension.
-- Preview page breaks are estimates.
+- The preview paginates with the real page size and margins, but line wrapping can differ slightly from the exported file (Word may substitute fonts, and the PDF uses embedded fonts), so page breaks can shift by a line or two. The preview does not show the table of contents, so the export may be one page longer.
+- Code blocks, tables, and lists use their own fixed internal line spacing, so the line spacing setting mainly affects body text.
 - Landscape mode is manual; wide tables are scaled using smaller type and tighter padding.
 - Dark appearance is intended for on-screen reading and dark PDFs.
 
