@@ -6,11 +6,19 @@ export type DocumentThemeId = 'light' | 'dark';
 export const FONT_FAMILIES = ['Calibri', 'Arial', 'Times New Roman', 'Georgia', 'Cambria'] as const;
 export type FontFamily = (typeof FONT_FAMILIES)[number];
 export const FONT_SIZES = [9, 10, 10.5, 11, 12, 13, 14] as const;
+/** Line spacing as a Word-style multiple (1 = single). `null` keeps the style's own value. */
+export const LINE_SPACINGS = [1, 1.15, 1.5, 2] as const;
+/** Space after each paragraph in points. `null` keeps the style's own value. */
+export const PARAGRAPH_SPACINGS = [0, 4, 6, 8, 12, 18] as const;
 
 export interface Settings {
   preset: PresetId;
   fontFamily: FontFamily;
   fontSize: number;
+  /** null = use the selected style's line spacing */
+  lineSpacing: number | null;
+  /** null = use the selected style's space after paragraphs (pt) */
+  paragraphSpacing: number | null;
   pageSize: PageSizeId;
   orientation: 'portrait' | 'landscape';
   margins: MarginId;
@@ -141,6 +149,8 @@ export const PRESETS: Record<PresetId, PresetDef> = {
 export const DEFAULT_SETTINGS: Settings = {
   preset: 'professional',
   ...PRESETS.professional.defaults,
+  lineSpacing: null,
+  paragraphSpacing: null,
   pageSize: 'A4',
   orientation: 'portrait',
   margins: 'normal',
@@ -153,11 +163,17 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export function applyPreset(current: Settings, preset: PresetId): Settings {
-  return { ...current, preset, ...PRESETS[preset].defaults };
+  // Choosing a style also resets spacing back to that style's own values.
+  return { ...current, preset, ...PRESETS[preset].defaults, lineSpacing: null, paragraphSpacing: null };
 }
 
 export function themeFor(s: Settings): Theme {
-  const theme = PRESETS[s.preset].theme;
+  const base = PRESETS[s.preset].theme;
+  const theme: Theme = {
+    ...base,
+    lineHeight: s.lineSpacing ?? base.lineHeight,
+    paragraphAfterPt: s.paragraphSpacing ?? base.paragraphAfterPt,
+  };
   if (s.documentTheme === 'light') return theme;
   return {
     ...theme,
@@ -190,6 +206,12 @@ export function sanitizeSettings(raw: unknown): Settings {
     preset: pick(r.preset, ['professional', 'academic', 'minimal'] as const, d.preset),
     fontFamily: pick(r.fontFamily, FONT_FAMILIES, d.fontFamily),
     fontSize: size,
+    lineSpacing:
+      typeof r.lineSpacing === 'number' && r.lineSpacing >= 0.8 && r.lineSpacing <= 3 ? r.lineSpacing : null,
+    paragraphSpacing:
+      typeof r.paragraphSpacing === 'number' && r.paragraphSpacing >= 0 && r.paragraphSpacing <= 48
+        ? r.paragraphSpacing
+        : null,
     pageSize: pick(r.pageSize, ['A4', 'Letter', 'Legal'] as const, d.pageSize),
     orientation: pick(r.orientation, ['portrait', 'landscape'] as const, d.orientation),
     margins: pick(r.margins, ['narrow', 'normal', 'wide'] as const, d.margins),

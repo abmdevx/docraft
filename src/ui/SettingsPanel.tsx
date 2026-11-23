@@ -1,4 +1,4 @@
-import { FONT_FAMILIES, FONT_SIZES, PRESETS } from '../core/settings';
+import { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS, PARAGRAPH_SPACINGS, PRESETS } from '../core/settings';
 import type { PresetId, Settings } from '../core/settings';
 
 interface Props {
@@ -52,7 +52,7 @@ export function SettingsPanel({ settings: s, update, choosePreset }: Props) {
       <div>
         <span className="label">Style</span>
         <PresetPicker value={s.preset} onChange={choosePreset} />
-        <p className="mt-1.5 text-[11.5px] text-ink-500">{PRESETS[s.preset].description}. Choosing a style sets the font, size and margins below; you can change them afterwards.</p>
+        <p className="mt-1.5 text-[11.5px] text-ink-500">{PRESETS[s.preset].description}. Choosing a style sets the font, size, spacing and margins below; you can change them afterwards.</p>
       </div>
 
       <div>
@@ -71,6 +71,20 @@ export function SettingsPanel({ settings: s, update, choosePreset }: Props) {
           <label className="label" htmlFor="font-size">Size</label>
           <select id="font-size" className="field" value={s.fontSize} onChange={(e) => update({ fontSize: Number(e.target.value) })}>
             {FONT_SIZES.map((n) => <option key={n} value={n}>{n} pt</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="line-spacing">Line spacing</label>
+          <select id="line-spacing" className="field" value={s.lineSpacing ?? ''} onChange={(e) => update({ lineSpacing: e.target.value === '' ? null : Number(e.target.value) })}>
+            <option value="">Style default</option>
+            {LINE_SPACINGS.map((n) => <option key={n} value={n}>{n === 1 ? '1.0 (single)' : n.toFixed(n === 1.15 ? 2 : 1)}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="para-spacing">Paragraph spacing</label>
+          <select id="para-spacing" className="field" value={s.paragraphSpacing ?? ''} onChange={(e) => update({ paragraphSpacing: e.target.value === '' ? null : Number(e.target.value) })}>
+            <option value="">Style default</option>
+            {PARAGRAPH_SPACINGS.map((n) => <option key={n} value={n}>{n} pt after</option>)}
           </select>
         </div>
         <div>

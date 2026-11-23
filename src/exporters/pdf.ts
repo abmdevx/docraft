@@ -1,4 +1,3 @@
-
 import { computeColumnWidths } from '../core/columns';
 import { extractHeadings } from '../core/headings';
 import { pageGeometry, pdfFontGroup, tableFontSize, themeFor } from '../core/settings';
@@ -151,7 +150,7 @@ export async function buildPdf(
     defaultStyle: {
       font: 'Body',
       fontSize: s.fontSize,
-      lineHeight: Math.max(0.95, theme.lineHeight / 1.2),
+      lineHeight: Math.max(0.8, theme.lineHeight / 1.2),
       color: hex(theme.bodyColor),
     },
     background: (_page: number, pageSize: { width: number; height: number }) => ({
